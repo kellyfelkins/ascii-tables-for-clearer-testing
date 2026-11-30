@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Use ASCII tables to make test setup, state, and expectations concise and easier to understand.">
+  <meta name="author" content="Kelly Felkins">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="ASCII Tables for Clearer Testing">
+  <meta property="og:description" content="Use ASCII tables to make test setup, state, and expectations concise and easier to understand.">
+  <meta property="article:published_time" content="2016-02-02">
+  <title>ASCII Tables for Clearer Testing</title>
+  <link rel="canonical" href="https://kellyfelkins.github.io/ascii-tables-for-clearer-testing/">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="site-title" href="./">ASCII Tables for Clearer Testing</a>
+    <p>Make test data and expectations visible at a glance.</p>
+  </header>
+
+  <main>
+    <article>
+      <header class="article-header">
+        <p class="eyebrow">Testing · Ruby</p>
+        <h1>ASCII Tables for Clearer Testing</h1>
+        <p class="byline">By <strong>Kelly Felkins</strong> · <time datetime="2016-02-02">February 2, 2016</time></p>
+      </header>
+
+      <aside class="archive-note" aria-label="Archival note">
+        <strong>Archival note:</strong> This article was reconstructed from the
+        <a href="https://web.archive.org/web/20160317122045/https://punctuatedproductivity.wordpress.com/2016/02/02/ascii-tables-for-clearer-testing/">March 17, 2016 capture</a>
+        of the original WordPress post. WordPress navigation, comments, and sharing controls were omitted.
+      </aside>
+
+      <p>I often find it difficult to understand a test. This can happen when the test was written by someone else, or even when I wrote it myself mere months ago. Usually the heart of the test is simple and each line of code is easily understood, but the context and setup can be extensive and located far away.</p>
+
+      <p>I’ve started using ASCII tables to define the initial test data. These tables are both concise and easy to understand, and that leads to simpler tests that are easier to maintain.</p>
+
+      <p>For context, at Indiegogo we use rspec, jasmine, and other testing frameworks in the Behavior-Driven Development category. Our tests will often specify nested contexts that enumerate possible states before adding our expectations. A typical test looks something like this:</p>
+
+<pre><code>describe "#my_method" do
+  context "when foo is true" do
+    let(:foo) { true }
+    context "and bar is true" do
+      let (:bar) { true }
+      it "returns W" do
+        expect(my_obj.my_method).to eq('W')
+      end
+    end
+    context "and bar is false" do
+      let(:bar) { false }
+      it "returns X" do
+        expect(my_obj.my_method).to eq('X')
+      end
+    end
+  end
+  context "when foo is false" do
+    let (:foo) { false }
+    context "and bar is true" do
+      let (:bar) { true }
+      it "returns Y" do
+        expect(my_obj.my_method).to eq('Y')
+      end
+    end
+    context "and bar is false" do
+      let (:bar) { false }
+      it "returns Z" do
+        expect(my_obj.my_method).to eq('Z')
+      end
+    end
+  end
+end</code></pre>
+
+      <p>Unfortunately, these structures often explode into huge files with thousands of lines of code. It’s pretty difficult to know the expected state for a line of code when the test data is initialized in multiple places hundreds of lines away.</p>
+
+      <p>Now, consider an alternative organization for the example above using ASCII tables:</p>
+
+<pre><code>|-------+-------+----------|
+| foo   | bar   | expected |
+|-------+-------+----------|
+| true  | true  | W        |
+|-------+-------+----------|
+| true  | false | X        |
+|-------+-------+----------|
+| false | true  | Y        |
+|-------+-------+----------|
+| false | false | Z        |
+|-------+-------+----------|</code></pre>
+
+      <p>The table provides a concise and easily-understood presentation of the various states and the expected result.</p>
+
+      <p>This is not a new idea. Ward Cunningham’s <a href="http://fit.c2.com/">Fit: Framework for Integrated Test</a> and Bob Martin’s <a href="https://fitnesse.org/">FitNesse</a> both show state and expectations in tables, but making tables with ASCII characters means that you can embed these in existing test files, yielding many of the benefits of Fit and FitNesse without adopting the whole framework.</p>
+
+      <h2>Introducing The ATV Gem</h2>
+
+      <p>We initially added tables as here documents to some spec files and parsed them with locally-defined methods. Now we have extracted these table-parsing methods and created an <a href="https://github.com/kellyfelkins/atv">open source project on GitHub</a>, as well as the <a href="https://rubygems.org/gems/atv">ATV (ASCII Table Values) ruby gem</a>.</p>
+
+      <h2>Building Tests With ATV</h2>
+
+      <p>ATV returns your data as strings. Your code can use those strings however you want:</p>
+
+      <p>You can insert dynamic values using string interpolation:</p>
+
+<pre><code>data = &lt;&lt;EOD
+|------+---------------|
+| foo  | date          |
+|------+---------------|
+| true | #{Date.today} |
+|------+---------------|
+EOD</code></pre>
+
+      <p>With a little meta-programming you can include methods that are rspec assertions:</p>
+
+<pre><code>describe "#new?" do
+  cases_as_table = &lt;&lt;TEXT
+|--------------------------+-----------|
+| email                    | assertion |
+|--------------------------+-----------|
+| neighbors@example.com    | to        |
+|--------------------------+-----------|
+| message_8302@example.com | not_to    |
+|--------------------------+-----------|
+TEXT
+  it "handles these cases" do
+    ATV.from_string(cases_as_table).each do |row|
+      attributes = row.to_hash
+      assertion = attributes.delete('assertion').to_sym
+
+      my_obj = MyClass.new(attributes)
+      expect(my_obj).send(assertion, be_new, "#{assertion} be_new failed for #{attributes.inspect}")
+      # for example:
+      # expect(my_obj).to be_new, "to be_new failed for {"email"=&gt;"neighbors@example.com"}"
+    end
+  end
+end</code></pre>
+
+      <p>One challenge with expressing rspec assertions in tables is keeping the rspec failure message meaningful. Normally that message is generated from the describe, contexts and example descriptions.</p>
+
+      <p>A possible remedy uses the table to dynamically create the complete rspec example, including the description. Another approach is to add a failure message to your rspec assertion, as we did above.</p>
+
+      <p>Here a method is used to load the data (via ATV) and assign the resulting instances to instance variables so that specific, individual object instances can be accessed in the example:</p>
+
+<pre><code>def read_and_assign_from_ascii_table(ascii_table)
+  ATV.from_string(ascii_table).each do |row|
+    attributes = row.to_hash
+    name = attributes.delete('name')
+    instance_variable_set(name.to_sym, MyClass.new(attributes))
+  end
+end
+
+it "handles these cases" do
+  states_as_table = &lt;&lt;TEXT
+|------+-------|
+| name | state |
+|------+-------|
+| @new | new   |
+|------+-------|
+| @old | old   |
+|------+-------|
+TEXT
+  read_and_assign_from_ascii_table(states_as_table)
+  expect(@new).to be_new
+  expect(@old).not_to be_new
+end</code></pre>
+
+      <h2>Tables That Are Not ASCII Tables</h2>
+
+      <p>Some of my coworkers were inspired by the tables concept but wanted something different. Their approach uses white space to organize a hash for easy reading:</p>
+
+<pre><code>header =
+  {:whn =&gt;   [:foo , :bar ], :expt =&gt; [:meth]}
+
+examples =
+  [
+    {:whn =&gt; [true , true ], :expt =&gt; ['W'  ]},
+    {:whn =&gt; [true , false], :expt =&gt; ['X'  ]},
+    {:whn =&gt; [false, true ], :expt =&gt; ['Y'  ]},
+    {:whn =&gt; [false, false], :expt =&gt; ['Z'  ]}
+  ]</code></pre>
+
+      <p>Their solution is concise, easy to understand and easy to create. It’s also actual ruby code making it easier to customize. Obviously ASCII tables are not the only way to organize your data.</p>
+
+      <h2>How do you create these ASCII tables?</h2>
+
+      <p>The benefit of these tables is easy to see but they may be difficult to create. I suspect most modern editors have modes that ease the creation and maintenance of these tables. I prefer to use the built-in table editor that comes with <a href="https://orgmode.org/manual/Built_002din-Table-Editor.html">emacs Org Mode</a>, or you can use the <a href="https://github.com/tj/terminal-table">terminal-table gem</a> to create your tables.</p>
+
+      <p>RubyMine’s column selection mode helps but I’m hoping this offering will inspire you to create a RubyMine plugin that is column aware like the table editor in org mode. If you do, please share.</p>
+
+      <h2>Are ASCII tables right for your test?</h2>
+
+      <p>Scale is important when deciding if you should use an ASCII table or some other approach for establishing test data. An ASCII table is probably overkill if you are initializing just a few variables. Likewise, if your test is initializing 2 or more attributes with two or more states then consider what the initialization would be like if summarized in a table. Also consider organizing your data using arrays and hashes with white space to show structure.</p>
+    </article>
+  </main>
+
+  <footer>
+    <p>Written by Kelly Felkins. Source available on <a href="https://github.com/kellyfelkins/ascii-tables-for-clearer-testing">GitHub</a>.</p>
+  </footer>
+</body>
+</html>
